@@ -1,0 +1,23 @@
+<idea-plugin>
+    <id>com.codexvn.bundled-mcp-extend</id>
+    <name>Bundled MCP Extend</name>
+    <vendor>codexvn</vendor>
+    <description><![CDATA[
+        Generic extensions for the IDE's built-in MCP Server. Works in any IntelliJ-based IDE
+        (IntelliJ IDEA, WebStorm, PyCharm, Rider, ...) that bundles the MCP Server plugin.
+
+        Currently provides one capability: a drop-in replacement of <code>execute_run_configuration</code>
+        with a <code>forceRestart</code> flag. When the configuration is already running, the replacement
+        fails with a clear message instead of silently starting a second instance, and
+        <code>forceRestart=true</code> stops all running instances before starting a fresh one.
+        An <code>isDebug</code> flag launches with the Debug executor.
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.mcpServer</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <mcpServer.mcpToolset implementation="com.codexvn.bundled.mcp.extend.toolsets.ExecuteRunConfigurationToolset"/>
+        <mcpServer.mcpToolFilterProvider implementation="com.codexvn.bundled.mcp.extend.filter.ReplaceOfficialRunToolFilterProvider"/>
+    </extensions>
+</idea-plugin>
