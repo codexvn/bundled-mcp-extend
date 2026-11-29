@@ -1,5 +1,7 @@
 # Bundled MCP Extend
 
+![Build and Release](https://github.com/codexvn/bundled-mcp-extend/actions/workflows/build.yml/badge.svg)
+
 面向 JetBrains IDE 内置的 Model Context Protocol（MCP）Server 的通用扩展插件。它解决的核心问题是：官方 MCP 工具集无法停止或重启正在运行的配置，本插件为此提供了一个带 `forceRestart` 开关的替换实现。
 
 ## 项目背景与目的
