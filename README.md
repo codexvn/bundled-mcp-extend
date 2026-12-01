@@ -26,7 +26,36 @@ JetBrains 从 2025.2 起在各个 IDE 中内置了 MCP Server，让 Claude Code�
 
 ## 使用方法
 
-### 启动本地 Gateway
+本插件覆盖两个场景。只需要重启运行配置时，安装插件后直接连接 IDE 内置 MCP Server 即可。需要让多个 IDE 使用稳定入口时，同时启动 Gateway 并启用注册器。
+
+### 场景一：重启运行配置
+
+1. 按「安装」一节安装插件并重启 IDE。
+2. 在 MCP 客户端中连接 IDE 内置 MCP Server；各 IDE 会显示自己的端口，端口变化时需要同步更新客户端配置。
+3. 调用替换后的 `execute_run_configuration` 工具。
+
+替换后的工具在官方参数（`configurationName`、`timeout`、`waitForExit`）的基础上新增两个开关：
+
+- `forceRestart`（默认 false）：为 true 时，先对该配置的所有运行实例执行优雅停止（单个实例最多等待 15 秒，超时则中止重启并报告原因），然后启动新实例；返回值中的 `stoppedSessions` 列出被停止的会话。为 false 且配置正在运行时，调用直接失败并提示传入 `forceRestart`，不再静默地启动第二个实例。
+- `isDebug`（默认 false）：为 true 时以 Debug 执行器启动进程。调用在进程启动后即返回，不等待断点挂起；断点交互仍使用官方 `xdebug_*` 工具族。
+
+```text
+execute_run_configuration(
+    configurationName: String,     // 要执行的运行配置名称
+    timeout: Int = 10000,          // waitForExit=true 时的等待上限（毫秒）
+    waitForExit: Boolean = true,   // false 表示进程启动后立即返回
+    forceRestart: Boolean = false, // true 表示先停止所有运行实例再启动
+    isDebug: Boolean = false,      // true 表示使用 Debug 执行器
+)
+```
+
+重启常驻服务（例如 Spring Boot 后端）的典型调用方式是传入 `configurationName=<服务名>, forceRestart=true, waitForExit=false`：进程启动后调用立即返回，返回值中的 `fullOutputPath` 指向运行日志的临时文件，可以据此确认启动进度。
+
+### 场景二：统一注册和转发 MCP 地址
+
+在这个场景中，插件把每个 IDE 的内置 MCP Server 地址持续上报给本地 Gateway；MCP 客户端只需要连接按产品划分的固定地址。IDE 端口变化或 IDE 重启后，插件会继续上报当前地址，客户端配置不需要跟着修改。
+
+#### 启动 Gateway
 
 Gateway 使用 Go 1.23 或更高版本构建。在仓库根目录执行：
 
@@ -50,9 +79,11 @@ Gateway 首次启动时会在运行账户的用户配置目录中创建 `JetBrai
 
 插件在项目打开后自动上报 IDE 产品名称和内置 MCP Server 的当前端口，每 10 秒续约一次。IDE 退出或 MCP Server 停止后，注册记录最多在 35 秒内过期。Gateway 启动时 IDE 已经运行，插件也会在下一次续约时注册。
 
+#### 连接 MCP 客户端
+
 每个产品名称有一个固定的 Streamable HTTP 入口，格式为 `http://127.0.0.1:23630/mcp/<产品名称>`，例如 IntelliJ IDEA 使用 `intellijidea`，WebStorm 使用 `webstorm`。产品名称使用完整的小写名称，状态页面会显示当前已注册产品的入口。其他 IDE 无需预先配置产品名单。工具调用中的 `projectPath` 由 IDE 内置 MCP Server 处理。
 
-如果同一产品同时有多个有效注册，Gateway 返回错误，直到只剩一个有效注册。IDE 地址变化后，旧 MCP 会话需要重新初始化；正在执行的请求不会自动重试。Gateway 只监听本机，转发 IDE 的 Streamable HTTP 接口，不提供旧版 SSE 入口。
+如果同一产品同时有多个有效注册，Gateway 返回错误，直到只剩一个有效注册。Gateway 不主动清理 MCP 会话；客户端显式结束会话，或 IDE 地址变化使会话失去对应注册时，客户端需要重新初始化。Gateway 只监听本机，转发 IDE 的 Streamable HTTP 接口，不提供旧版 SSE 入口。
 
 ### 安装
 
@@ -69,22 +100,6 @@ Gateway 首次启动时会在运行账户的用户配置目录中创建 `JetBrai
 ```
 
 默认配置会从 JetBrains 仓库解析 IntelliJ IDEA 2026.3 平台依赖，构建过程需要访问外网；首次构建会自动下载 Gradle 发行版与 Java 25 工具链。本机已经安装 IDEA 2026.3 或更高版本时，可以追加 `-PideLocalPath=<IDE 安装路径>` 直接使用本地副本加速构建。构建产物位于 `build/distributions/` 目录。
-
-### 通过 MCP 客户端调用
-
-连接 IDE 内置 MCP Server 之后，替换后的工具签名如下：
-
-```text
-execute_run_configuration(
-    configurationName: String,     // 要执行的运行配置名称
-    timeout: Int = 10000,          // waitForExit=true 时的等待上限（毫秒）
-    waitForExit: Boolean = true,   // false 表示进程启动后立即返回
-    forceRestart: Boolean = false, // true 表示先停止所有运行实例再启动
-    isDebug: Boolean = false,      // true 表示使用 Debug 执行器
-)
-```
-
-重启常驻服务（例如 Spring Boot 后端）的典型调用方式是传入 `configurationName=<服务名>, forceRestart=true, waitForExit=false`：进程启动后调用立即返回，返回值中的 `fullOutputPath` 指向运行日志的临时文件，可以据此确认启动进度。
 
 ### 注意事项
 

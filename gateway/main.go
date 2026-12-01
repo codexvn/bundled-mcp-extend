@@ -48,8 +48,20 @@ type sessionBinding struct {
 	product        string
 	registrationID string
 	port           int
-	expires        time.Time
-	inFlight       int
+}
+
+// pruneRegistrations must be called with g.mu held.
+func (g *gateway) pruneRegistrations(now time.Time) {
+	for product, entries := range g.registrations {
+		for id, entry := range entries {
+			if !entry.expires.After(now) {
+				delete(entries, id)
+			}
+		}
+		if len(entries) == 0 {
+			delete(g.registrations, product)
+		}
+	}
 }
 
 func main() {
@@ -177,6 +189,7 @@ func (g *gateway) status(w http.ResponseWriter) {
 	now := time.Now()
 	items := make([]statusEntry, 0)
 	g.mu.Lock()
+	g.pruneRegistrations(now)
 	for product, entries := range g.registrations {
 		active := 0
 		for _, entry := range entries {
@@ -227,16 +240,19 @@ func (g *gateway) register(w http.ResponseWriter, r *http.Request) {
 	item.expires = time.Now().Add(leaseDuration)
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.pruneRegistrations(time.Now())
 	if g.registrations[item.Product] == nil {
 		g.registrations[item.Product] = make(map[string]registration)
 	}
 	g.registrations[item.Product][item.RegistrationID] = item
+	g.pruneRegistrations(time.Now())
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (g *gateway) forward(w http.ResponseWriter, r *http.Request, product string) {
 	now := time.Now()
 	g.mu.Lock()
+	g.pruneRegistrations(now)
 	var target registration
 	count := 0
 	for id, entry := range g.registrations[product] {
@@ -247,40 +263,22 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request, product string
 		target = entry
 		count++
 	}
-	for id, binding := range g.sessions {
-		if binding.inFlight == 0 && !binding.expires.After(now) {
-			delete(g.sessions, id)
-		}
-	}
 	sessionID := r.Header.Get("Mcp-Session-Id")
 	sessionKey := product + "\x00" + sessionID
+	if count != 1 {
+		g.mu.Unlock()
+		http.Error(w, "IDE unavailable or multiple instances registered", http.StatusServiceUnavailable)
+		return
+	}
 	if sessionID != "" {
 		binding, ok := g.sessions[sessionKey]
-		if !ok || count != 1 || binding.product != product || binding.registrationID != target.RegistrationID || binding.port != target.Port {
+		if !ok || binding.product != product || binding.registrationID != target.RegistrationID || binding.port != target.Port {
 			g.mu.Unlock()
 			http.Error(w, "MCP session expired; initialize a new session", http.StatusNotFound)
 			return
 		}
-		binding.expires = now.Add(10 * time.Minute)
-		binding.inFlight++
-		g.sessions[sessionKey] = binding
 	}
 	g.mu.Unlock()
-	if sessionID != "" {
-		defer func() {
-			g.mu.Lock()
-			if binding, ok := g.sessions[sessionKey]; ok {
-				binding.inFlight--
-				binding.expires = time.Now().Add(10 * time.Minute)
-				g.sessions[sessionKey] = binding
-			}
-			g.mu.Unlock()
-		}()
-	}
-	if count != 1 {
-		http.Error(w, "IDE unavailable or multiple instances registered", http.StatusServiceUnavailable)
-		return
-	}
 	upstream := &url.URL{Scheme: "http", Host: fmt.Sprintf("127.0.0.1:%d", target.Port)}
 	proxy := httputil.NewSingleHostReverseProxy(upstream)
 	proxy.Transport = g.transport
@@ -293,14 +291,18 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request, product string
 	}
 	proxy.ModifyResponse = func(response *http.Response) error {
 		id := response.Header.Get("Mcp-Session-Id")
-		if id != "" && response.StatusCode >= 200 && response.StatusCode < 300 {
+		if sessionID != "" && (response.StatusCode == http.StatusNotFound || (r.Method == http.MethodDelete && response.StatusCode >= 200 && response.StatusCode < 300)) {
+			g.mu.Lock()
+			delete(g.sessions, sessionKey)
+			g.mu.Unlock()
+		}
+		if sessionID == "" && id != "" && response.StatusCode >= 200 && response.StatusCode < 300 {
 			g.mu.Lock()
 			key := product + "\x00" + id
 			binding := g.sessions[key]
 			binding.product = product
 			binding.registrationID = target.RegistrationID
 			binding.port = target.Port
-			binding.expires = time.Now().Add(10 * time.Minute)
 			g.sessions[key] = binding
 			g.mu.Unlock()
 		}
