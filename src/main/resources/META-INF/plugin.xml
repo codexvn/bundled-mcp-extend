@@ -17,6 +17,8 @@
     <depends>com.intellij.mcpServer</depends>
 
     <extensions defaultExtensionNs="com.intellij">
+        <applicationConfigurable parentId="tools" id="com.codexvn.bundled.mcp.registrar.settings" instance="com.codexvn.bundled.mcp.extend.gateway.RegistrarConfigurable" displayName="MCP Registrar"/>
+        <postStartupActivity implementation="com.codexvn.bundled.mcp.extend.gateway.RegistrarStartupActivity"/>
         <mcpServer.mcpToolset implementation="com.codexvn.bundled.mcp.extend.toolsets.ExecuteRunConfigurationToolset"/>
         <mcpServer.mcpToolFilterProvider implementation="com.codexvn.bundled.mcp.extend.filter.ReplaceOfficialRunToolFilterProvider"/>
     </extensions>

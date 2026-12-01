@@ -2,7 +2,7 @@
 
 ![Build and Release](https://github.com/codexvn/bundled-mcp-extend/actions/workflows/build.yml/badge.svg)
 
-面向 JetBrains IDE 内置的 Model Context Protocol（MCP）Server 的通用扩展插件。它解决的核心问题是：官方 MCP 工具集无法停止或重启正在运行的配置，本插件为此提供了一个带 `forceRestart` 开关的替换实现。
+面向 JetBrains IDE 内置的 Model Context Protocol（MCP）Server 的通用扩展插件。插件扩展运行配置工具，并可将 IDE 的 MCP 地址注册到本地 Gateway，由 Gateway 提供稳定的连接入口。
 
 ## 项目背景与目的
 
@@ -26,11 +26,41 @@ JetBrains 从 2025.2 起在各个 IDE 中内置了 MCP Server，让 Claude Code�
 
 ## 使用方法
 
+### 启动本地 Gateway
+
+Gateway 使用 Go 1.23 或更高版本构建。在仓库根目录执行：
+
+```bash
+cd gateway
+go build -o jetbrains-mcp-gateway .
+./jetbrains-mcp-gateway
+```
+
+在 Windows PowerShell 中，使用以下命令构建和启动：
+
+```powershell
+cd gateway
+go build -o ../build/jetbrains-mcp-gateway.exe .
+../build/jetbrains-mcp-gateway.exe
+```
+
+Gateway 监听本机 `127.0.0.1:23630`，打开 `http://127.0.0.1:23630/` 可以查看已注册的 IDE。启动时可通过 `-port` 指定端口，通过 `-token` 为注册接口启用 Bearer 鉴权；不指定令牌时注册接口不要求鉴权。MCP 转发接口不要求鉴权，本机进程均可访问。命令行参数可能被本机进程查看，请谨慎使用令牌。
+
+Gateway 首次启动时会在运行账户的用户配置目录中创建 `JetBrainsMcpGateway/port` 文件，默认内容为 `23630`。Windows 默认路径为 `%APPDATA%\JetBrainsMcpGateway\port`；修改该文件后需要重启 Gateway，监听端口不能被其他程序占用。每个 IDE 在 Settings → Tools → MCP Registrar 中独立配置 Gateway URL；启用鉴权时填写对应令牌，令牌由 IDE 的密码管理器保存。保存设置后，注册器会在下次续约时使用新配置。
+
+插件在项目打开后自动上报 IDE 产品名称和内置 MCP Server 的当前端口，每 10 秒续约一次。IDE 退出或 MCP Server 停止后，注册记录最多在 35 秒内过期。Gateway 启动时 IDE 已经运行，插件也会在下一次续约时注册。
+
+每个产品名称有一个固定的 Streamable HTTP 入口，格式为 `http://127.0.0.1:23630/mcp/<产品名称>`，例如 IntelliJ IDEA 使用 `intellijidea`，WebStorm 使用 `webstorm`。产品名称使用完整的小写名称，状态页面会显示当前已注册产品的入口。其他 IDE 无需预先配置产品名单。工具调用中的 `projectPath` 由 IDE 内置 MCP Server 处理。
+
+如果同一产品同时有多个有效注册，Gateway 返回错误，直到只剩一个有效注册。IDE 地址变化后，旧 MCP 会话需要重新初始化；正在执行的请求不会自动重试。Gateway 只监听本机，转发 IDE 的 Streamable HTTP 接口，不提供旧版 SSE 入口。
+
 ### 安装
 
 1. 从 Releases 页面下载最新的 zip，或者按下一节自行构建。
 2. 打开 IDE，进入 Settings → Plugins，点击右上角的齿轮图标，选择 Install Plugin from Disk，选中下载的 zip 文件。
 3. 重启 IDE。安装完成后，工具清单中的 `execute_run_configuration` 就是替换版本。
+
+如果之前安装过插件 ID 为 `com.codexvn.idea-mcp-extend` 的旧版 MCP Extend，先禁用或卸载旧版，再安装新版，避免两个插件同时提供同名工具。
 
 ### 从源码构建
 
