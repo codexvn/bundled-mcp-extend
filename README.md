@@ -83,6 +83,8 @@ Gateway 首次启动时会在运行账户的用户配置目录中创建 `JetBrai
 
 每个产品名称有一个固定的 Streamable HTTP 入口，格式为 `http://127.0.0.1:23630/mcp/<产品名称>`，例如 IntelliJ IDEA 使用 `intellijidea`，WebStorm 使用 `webstorm`。产品名称使用完整的小写名称，状态页面会显示当前已注册产品的入口。其他 IDE 无需预先配置产品名单。工具调用中的 `projectPath` 由 IDE 内置 MCP Server 处理。
 
+如果不发布到 JetBrains Marketplace，也可以把本仓库作为自定义插件仓库：在 Settings → Plugins → Manage Plugin Repositories 中添加 `https://raw.githubusercontent.com/codexvn/bundled-mcp-extend/main/updatePlugins.xml`。发布流程会维护该索引，并让插件 ZIP 从 GitHub Release 的 HTTPS 地址下载。
+
 如果同一产品同时有多个有效注册，Gateway 返回错误，直到只剩一个有效注册。Gateway 不主动清理 MCP 会话；客户端显式结束会话，或 IDE 地址变化使会话失去对应注册时，客户端需要重新初始化。Gateway 只监听本机，转发 IDE 的 Streamable HTTP 接口，不提供旧版 SSE 入口。
 
 ### 安装

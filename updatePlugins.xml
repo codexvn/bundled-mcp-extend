@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plugins>
+  <plugin
+      id="com.codexvn.bundled-mcp-extend"
+      url="https://github.com/codexvn/bundled-mcp-extend/releases/latest/download/bundled-mcp-extend-0.2.0.zip"
+      version="0.2.0">
+    <idea-version since-build="263"/>
+  </plugin>
+</plugins>
